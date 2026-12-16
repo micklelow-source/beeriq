@@ -1,13 +1,15 @@
 name: Weekly tap-list refresh
 
-# Replaces the Render cron job (render.yaml's brewiq-weekly-tap-refresh),
-# which requires a paid Render plan. Runs on GitHub's free runners against
-# the production (Neon) database, in two steps:
-#   1. Check all 50 states + DC for new breweries (Open Brewery DB), then
-#      scrape tap lists for whatever's newly discovered -- not a full
-#      national re-scrape, which would be far too slow for a weekly run.
-#   2. Re-scrape the 6 New England states more deeply, since that's where
-#      directory coverage is richest and tap-list data ages the fastest.
+# Runs on GitHub's free runners against the production (Neon) database.
+# Three separate operations, in order:
+#   1. Directory: check all 50 states + DC for new breweries (Open Brewery DB).
+#   2. Tap-list verification (the primary purpose): every brewery location gets
+#      a weekly attempt to verify what is CURRENTLY ON TAP from its official
+#      tap list (then validated third-party menus). Unreadable lists are kept
+#      and marked stale, never emptied. Least-recently-attempted first, so a
+#      run that hits the time budget resumes where it stopped next week.
+#   3. Catalog discovery: grow the historical DISCOVERED BEER CATALOG from
+#      general beer pages. Never marks anything as on tap.
 #
 # Requires a repo secret BREWIQ_DATABASE_URL (Settings > Secrets and
 # variables > Actions > New repository secret) set to the same Neon
@@ -24,8 +26,9 @@ concurrency:
 
 jobs:
   refresh:
-    name: Discover new breweries + refresh New England tap lists
+    name: Discover breweries, verify tap lists, grow catalog
     runs-on: ubuntu-24.04
+    timeout-minutes: 350
     defaults:
       run:
         working-directory: backend
@@ -43,7 +46,14 @@ jobs:
           cache: pip
       - name: Install
         run: pip install -e .
-      - name: Check all 50 states + DC for new breweries, scrape what's new
+      - name: Apply database migrations
+        run: alembic upgrade head
+      - name: Check all 50 states + DC for new breweries
         run: python -m app.seeds.discover_new_breweries --concurrency 15
-      - name: Re-scrape New England tap lists
-        run: python -m app.seeds.scrape_taps --state CT ME MA NH RI VT --concurrency 15
+      - name: Verify current tap lists (every brewery)
+        # Run even if discovery failed (e.g. Open Brewery DB blocking the runner).
+        if: ${{ !cancelled() }}
+        run: python -m app.seeds.verify_tap_lists --concurrency 20 --time-budget-minutes 270
+      - name: Grow the discovered beer catalog
+        if: ${{ !cancelled() }}
+        run: python -m app.seeds.discover_beer_catalog --concurrency 15

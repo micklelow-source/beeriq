@@ -74,6 +74,42 @@ docker compose exec api alembic upgrade head
 docker compose exec api python -m app.seeds.nh_breweries
 ```
 
+## Discovered catalog vs. currently on tap
+
+Beer-IQ keeps two separate classifications (see `backend/app/models/tap_list.py`):
+
+- **Discovered beer catalog** (`discovered_beers`, `brewery_beers`): every beer
+  ever found for a brewery, from any source. Being in the catalog never means a
+  beer is on tap.
+- **Currently on tap** (`tap_list_entries` where `removed_at IS NULL`): only
+  beers on a location's latest *verified* list. Each entry references the
+  catalog beer, is flagged official or third-party, and is archived (not
+  deleted) when the beer drops off a verified list.
+
+Availability statuses: `confirmed_on_tap`, `third_party_listing`,
+`discovered_only`, `previously_on_tap`, `availability_unknown`. Only the first
+two appear in the On Tap view. Every change is logged in
+`beer_availability_history`; every check in `tap_list_verifications`; every
+weekly run in `sync_runs`.
+
+Weekly jobs (`.github/workflows/weekly-tap-refresh.yml`):
+
+```bash
+python -m app.seeds.verify_tap_lists --time-budget-minutes 270  # what's on tap (every brewery)
+python -m app.seeds.discover_beer_catalog                       # grow the catalog
+python -m app.seeds.discover_beer_catalog --from-history        # one-off: catalog past extractions
+```
+
+If a tap list can't be read, the last verified list is kept, its verification
+date is shown, and it is marked stale. It is never replaced with an empty list.
+
+API: `GET /api/v1/on-tap`, `GET /api/v1/beers`, `GET /api/v1/breweries/{id}/tap-list`,
+`GET /api/v1/beers/{id}/history`, `GET /api/v1/reports/weekly`. UI: `/on-tap`,
+`/catalog`, `/report`, and both panels on each brewery page.
+
+Local SQLite databases created without Alembic can be brought up to date with
+`alembic stamp 0004_brewery_type && alembic upgrade head`.
+
 ## Documentation
 
 - [Master specification](docs/implementation/PHASE_6_MASTER_SPEC.md)

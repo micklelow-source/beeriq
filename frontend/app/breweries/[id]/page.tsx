@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 
 import { ChangeList } from "@/components/ChangeList";
+import { BreweryCatalog, BreweryOnTap } from "@/components/BreweryOnTap";
 import { CurrentInfo } from "@/components/CurrentInfo";
 import { ScoreCard } from "@/components/ScoreCard";
 import { useBrewery } from "@/hooks/useBrewery";
@@ -61,12 +62,16 @@ export default function BreweryDetailPage() {
           <div className="grid gap-6 lg:grid-cols-2">
             <div className="space-y-6">
               <ScoreCard breweryId={id} />
+              <BreweryOnTap breweryId={id} />
               <CurrentInfo breweryId={id} />
             </div>
-            <section className="rounded-xl border border-border bg-card p-6 shadow-sm">
-              <h2 className="mb-4 text-lg font-semibold">Change history</h2>
-              <ChangeList breweryId={id} />
-            </section>
+            <div className="space-y-6">
+              <BreweryCatalog breweryId={id} />
+              <section className="rounded-xl border border-border bg-card p-6 shadow-sm">
+                <h2 className="mb-4 text-lg font-semibold">Change history</h2>
+                <ChangeList breweryId={id} />
+              </section>
+            </div>
           </div>
         </>
       )}

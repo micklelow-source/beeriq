@@ -30,11 +30,22 @@ class ScrapeService:
         self.repo = PageSnapshotRepository(session)
 
     async def scrape(self, discovered: DiscoveredURL) -> tuple[PageSnapshot, bool]:
+        """Fetch ``discovered`` and store a snapshot; see :meth:`scrape_checked`."""
+
+        snapshot, changed, _ = await self.scrape_checked(discovered)
+        return snapshot, changed
+
+    async def scrape_checked(
+        self, discovered: DiscoveredURL
+    ) -> tuple[PageSnapshot, bool, bool]:
         """Fetch ``discovered`` and store a snapshot.
 
-        Returns ``(snapshot, changed)`` where ``changed`` is ``True`` when the
-        content differs from the previous snapshot. A ``304 Not Modified`` short-
-        circuits to the previous snapshot marked unchanged.
+        Returns ``(snapshot, changed, live)`` where ``changed`` is ``True`` when
+        the content differs from the previous snapshot. A ``304 Not Modified``
+        short-circuits to the previous snapshot marked unchanged. ``live`` is
+        ``True`` only when the site answered this time (2xx or 304); it is
+        ``False`` when a failed fetch fell back to an older snapshot, so callers
+        must never treat that snapshot as a fresh verification.
 
         Raises :class:`RuntimeError` if the URL cannot be fetched successfully and
         no prior snapshot exists to fall back on.
@@ -50,7 +61,7 @@ class ScrapeService:
 
         if response.not_modified and previous is not None:
             logger.info("Page unchanged (304)", extra={"url": discovered.url})
-            return previous, False
+            return previous, False, True
 
         if not response.ok:
             if previous is not None:
@@ -58,7 +69,7 @@ class ScrapeService:
                     "Fetch not OK; keeping previous snapshot",
                     extra={"url": discovered.url, "status": response.status_code},
                 )
-                return previous, False
+                return previous, False, False
             raise RuntimeError(
                 f"Failed to fetch {discovered.url!r}: HTTP {response.status_code}"
             )
@@ -80,4 +91,4 @@ class ScrapeService:
             "Stored snapshot",
             extra={"url": discovered.url, "changed": changed, "hash": new_hash[:8]},
         )
-        return snapshot, changed
+        return snapshot, changed, True

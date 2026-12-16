@@ -21,6 +21,12 @@ export function NavBar() {
           <Link href="/" className="hover:text-foreground">
             Map
           </Link>
+          <Link href="/on-tap" className="hover:text-foreground">
+            On Tap
+          </Link>
+          <Link href="/catalog" className="hidden hover:text-foreground sm:inline">
+            Beer Catalog
+          </Link>
           <Link href="/plan" className="hover:text-foreground">
             Plan a Trip
           </Link>
@@ -32,6 +38,9 @@ export function NavBar() {
           </Link>
           <Link href="/feed" className="hidden hover:text-foreground sm:inline">
             Feed
+          </Link>
+          <Link href="/report" className="hidden hover:text-foreground md:inline">
+            Weekly Report
           </Link>
           <button className="rounded-lg bg-primary px-4 py-1.5 font-medium text-primary-foreground hover:opacity-90">
             Sign in
