@@ -34,9 +34,7 @@ async def _brewery_with_extraction(
     )
     session.add(url)
     await session.flush()
-    session.add(
-        Extraction(discovered_url_id=url.id, payload=payload.model_dump(mode="json"))
-    )
+    session.add(Extraction(discovered_url_id=url.id, payload=payload.model_dump(mode="json")))
     await session.commit()
     return brewery
 
@@ -191,7 +189,23 @@ async def test_current_endpoint_404_for_unknown(session: AsyncSession) -> None: 
     app = create_app()
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        resp = await client.get(
-            "/api/v1/breweries/00000000-0000-0000-0000-000000000000/current"
-        )
+        resp = await client.get("/api/v1/breweries/00000000-0000-0000-0000-000000000000/current")
     assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_all_events_does_not_load_urls_or_snapshots(session: AsyncSession) -> None:
+    """all_events() must not eager-load each brewery's discovered URLs (and,
+    through them, every stored page snapshot). Doing so loaded all raw page
+    HTML into memory and crashed the production API."""
+
+    from sqlalchemy import inspect
+
+    payload = TapListExtraction(events=[EventExtraction(title="Trivia")])
+    await _brewery_with_extraction(session, "Lean Co", "NH", payload)
+    session.expunge_all()
+
+    pairs = await CurrentDataService(session).all_events()
+    assert [e.title for _, e in pairs] == ["Trivia"]
+    brewery = pairs[0][0]
+    assert "discovered_urls" in inspect(brewery).unloaded
