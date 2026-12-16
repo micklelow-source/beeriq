@@ -12,6 +12,7 @@ from collections.abc import Callable
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import raiseload
 
 from app.models.brewery import Brewery
 from app.models.discovered_url import DiscoveredURL
@@ -99,6 +100,13 @@ class CurrentDataService:
             .join(DiscoveredURL, DiscoveredURL.brewery_id == Brewery.id)
             .join(ranked, ranked.c.discovered_url_id == DiscoveredURL.id)
             .where(ranked.c.rn == 1)
+            # Brewery.discovered_urls and DiscoveredURL.snapshots are both
+            # lazy="selectin", so loading Brewery here would otherwise pull in
+            # every discovered URL and every stored page snapshot (raw HTML,
+            # 150+ MB in production). That blew past the API's 512 MB memory
+            # limit and crashed it on every /events or /food-trucks call. Only
+            # the brewery's own columns are used below.
+            .options(raiseload(Brewery.discovered_urls))
         )
         rows = (await self.session.execute(stmt)).all()
 
