@@ -26,6 +26,7 @@ from app.schemas.extraction import BeerExtraction
 
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")
 _DROPPED = re.compile(r"[.'\u2019]")
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 def normalize_beer_name(name: str) -> str:
@@ -43,9 +44,17 @@ def as_utc(value: datetime | None) -> datetime | None:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
+def _clean(value: str | None) -> str | None:
+    return value.replace("\x00", "") if value is not None else None
+
+
 def dedupe_beers(beers: list[BeerExtraction]) -> list[BeerExtraction]:
     seen: dict[str, BeerExtraction] = {}
     for beer in beers:
+        # Binary pages (images, PDFs) mis-read as menus yield junk names with
+        # control bytes; Postgres also rejects NUL in text columns.
+        if not beer.name.strip() or _CONTROL.search(beer.name):
+            continue
         key = normalize_beer_name(beer.name)
         if key and key not in seen:
             seen[key] = beer
@@ -86,10 +95,10 @@ class BeerCatalogService:
         existing = await self.get(brewery_id, beer.name)
         if existing is not None:
             existing.last_seen_at = max(as_utc(existing.last_seen_at) or now, now)
-            existing.style = existing.style or beer.style
+            existing.style = existing.style or _clean(beer.style)
             existing.abv = existing.abv if existing.abv is not None else beer.abv
             existing.ibu = existing.ibu if existing.ibu is not None else beer.ibu
-            existing.description = existing.description or beer.description
+            existing.description = existing.description or _clean(beer.description)
             existing.seasonal = existing.seasonal or beer.seasonal
             existing.limited = existing.limited or beer.limited
             await self._link(brewery_id, existing.id, now)
@@ -99,10 +108,10 @@ class BeerCatalogService:
             brewery_id=brewery_id,
             name=beer.name.strip()[:300],
             normalized_name=normalize_beer_name(beer.name)[:300],
-            style=beer.style,
+            style=_clean(beer.style),
             abv=beer.abv,
             ibu=beer.ibu,
-            description=beer.description,
+            description=_clean(beer.description),
             seasonal=beer.seasonal,
             limited=beer.limited,
             first_discovered_at=now,

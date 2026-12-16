@@ -28,7 +28,7 @@ from app.models.tap_list import (
 )
 from app.schemas.extraction import BeerExtraction, TapListExtraction
 from app.seeds.verify_tap_lists import verify_tap_lists
-from app.services.beer_catalog import normalize_beer_name
+from app.services.beer_catalog import dedupe_beers, normalize_beer_name
 from app.services.tap_report import ensure_primary_locations, weekly_report
 from app.services.tap_verification import TapVerificationService, decide
 
@@ -361,3 +361,12 @@ async def test_verify_tap_lists_job(session: AsyncSession, fake_fetcher) -> None
     assert status == TapListStatus.STALE
     runs = await session.scalar(select(func.count()).select_from(SyncRun))
     assert runs == 2
+
+
+def test_dedupe_drops_binary_garbage_names() -> None:
+    beers = [
+        BeerExtraction(name="IHDR\x00\x01junk"),
+        BeerExtraction(name="  "),
+        BeerExtraction(name="Hazy IPA"),
+    ]
+    assert [b.name for b in dedupe_beers(beers)] == ["Hazy IPA"]
